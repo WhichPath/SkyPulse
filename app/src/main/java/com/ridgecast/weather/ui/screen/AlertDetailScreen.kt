@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import com.ridgecast.weather.ui.components.AttributionNote
-import com.ridgecast.weather.ui.components.LucideIcon
+import com.ridgecast.weather.ui.components.cards.AttributionNote
+import com.ridgecast.weather.ui.components.icons.LucideIcon
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.ridgecast.weather.model.AlertContent
 import com.ridgecast.weather.model.sortedByPublishTimeDescending
-import com.ridgecast.weather.ui.components.secondaryGlassSurface
+import com.ridgecast.weather.ui.components.glass.secondaryGlassSurface
 import com.ridgecast.weather.ui.theme.LocalSecondaryPageTheme
 import com.ridgecast.weather.ui.theme.alertLevelColor
 

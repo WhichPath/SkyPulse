@@ -1,6 +1,6 @@
 package com.ridgecast.weather.data.remote.qweather
 
-import com.ridgecast.weather.data.QWeatherCredentialStore
+import com.ridgecast.weather.data.local.prefs.QWeatherCredentialStore
 import com.squareup.moshi.Moshi
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient

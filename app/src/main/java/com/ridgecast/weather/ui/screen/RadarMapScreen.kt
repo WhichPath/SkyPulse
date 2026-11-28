@@ -40,7 +40,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.ridgecast.weather.ui.components.LucideIcon
+import com.ridgecast.weather.ui.components.icons.LucideIcon
 import com.ridgecast.weather.ui.theme.LocalSecondaryPageTheme
 import kotlinx.coroutines.delay
 

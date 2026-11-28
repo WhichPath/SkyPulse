@@ -3,8 +3,8 @@ package com.ridgecast.weather.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.ridgecast.weather.data.CityEntry
-import com.ridgecast.weather.data.GeocodingService
+import com.ridgecast.weather.data.location.CityEntry
+import com.ridgecast.weather.data.location.GeocodingService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

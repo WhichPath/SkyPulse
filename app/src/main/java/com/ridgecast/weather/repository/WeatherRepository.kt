@@ -17,6 +17,7 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,6 +27,7 @@ import javax.inject.Singleton
  * 职责：
  * - 通过 WeatherRemoteDataSource 获取网络数据
  * - 通过 WeatherDao 管理 Room 缓存（SSOT）
+ * - 提供按 (cityId, lastUpdated) 键控的解析内存缓存，避免 Flow 重放重复反序列化大 JSON
  * - 提供 Flow 供 UI 观察
  *
  * 不直接依赖 WeatherApiService，网络请求由 RemoteDataSource 封装。
@@ -37,6 +39,7 @@ class WeatherRepository @Inject constructor(
     private val moshi: Moshi
 ) {
     private val weatherAdapter = moshi.adapter(WeatherResponse::class.java)
+    private val parsedCache = ConcurrentHashMap<String, Pair<Long, WeatherResponse>>()
 
     // ============ Network (via RemoteDataSource) ============
 
@@ -81,8 +84,15 @@ class WeatherRepository @Inject constructor(
     }
 
     fun parseWeatherEntity(entity: WeatherEntity): WeatherResponse? {
+        parsedCache[entity.cityId]?.let { (cachedUpdated, cachedWeather) ->
+            if (cachedUpdated == entity.lastUpdated) {
+                return cachedWeather
+            }
+        }
         return try {
-            weatherAdapter.fromJson(entity.responseJson)
+            weatherAdapter.fromJson(entity.responseJson)?.also { parsed ->
+                parsedCache[entity.cityId] = entity.lastUpdated to parsed
+            }
         } catch (_: Exception) {
             null
         }
@@ -111,15 +121,17 @@ class WeatherRepository @Inject constructor(
     }
 
     /**
-     * 将天气数据写入 Room 缓存。
+     * 将天气数据写入 Room 缓存，并同步预热内存解析缓存。
      */
     suspend fun saveWeatherToCache(cityId: String, weather: WeatherResponse) = withContext(Dispatchers.Default) {
+        val now = System.currentTimeMillis()
         val json = weatherAdapter.toJson(weather)
+        parsedCache[cityId] = now to weather
         weatherDao.upsert(
             WeatherEntity(
                 cityId = cityId,
                 responseJson = json,
-                lastUpdated = System.currentTimeMillis()
+                lastUpdated = now
             )
         )
     }
@@ -128,6 +140,7 @@ class WeatherRepository @Inject constructor(
      * 删除指定城市的缓存。
      */
     suspend fun deleteWeatherCache(cityId: String) {
+        parsedCache.remove(cityId)
         weatherDao.delete(cityId)
     }
 

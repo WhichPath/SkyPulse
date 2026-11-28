@@ -220,6 +220,14 @@ class QWeatherApiService @Inject constructor(
         // 诊断日志：记录各端点响应码
         FileLogger.i(TAG, "api_response_codes: now=${now?.condition?.code}, daily=${daily?.days?.size ?: -1}, hourly=${hourly?.hours?.size ?: -1}, minutely=${minutely?.code}, warning=${warning?.alerts?.size ?: -1}, air=${air?.indexes?.size ?: -1}, airHourly=${airHourly?.hours?.size ?: -1}")
 
+        // 诊断日志：逐时空气质量首个小时的 index 代码 / AQI / 首要污染物。
+        // 中国区用于确认 cn-mee-1h 是否带 primaryPollutant（AQI>50 时应带）。
+        val firstAirHourIndexes = airHourly?.hours?.firstOrNull()?.indexes
+            ?.joinToString(prefix = "[", postfix = "]") { index ->
+                "${index.code}:${index.aqi}:${index.primaryPollutant?.code.orEmpty()}"
+            }
+        FileLogger.i(TAG, "air_hourly_first_indexes: $firstAirHourIndexes")
+
         // 核心数据缺失则抛异常（允许上层 decide 是否回退缓存）
         if (now?.condition == null || daily?.days == null || hourly?.hours == null) {
             val elapsed = SystemClock.elapsedRealtime() - startMs

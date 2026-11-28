@@ -1,6 +1,7 @@
 package com.ridgecast.weather.data.mock
 
 import com.ridgecast.weather.util.WeatherDataValidator
+import com.ridgecast.weather.util.classifyWeather
 import com.ridgecast.weather.util.resolvedAqhi
 import com.ridgecast.weather.util.resolvedAqi
 import com.ridgecast.weather.util.resolvedHourlyAqi
@@ -116,11 +117,10 @@ class MockWeatherDataTest {
         assertEquals(series.size, minutely.times?.size)
 
         val raining = series.any { it != 0.0 }
-        // 分钟级窗口覆盖「当前小时 + 下一小时」，有雨与否应与这两小时的天气一致
+        // 分钟级窗口覆盖「当前小时 + 下一小时」，有雨与否应与这两小时的天气一致。
+        // 用统一的 WeatherFamily 归类，避免 THUNDER_SHOWER 之类不含 RAIN/STORM 的 skycon 漏判。
         val coveredSkycons = sample.result?.hourly?.skycon?.take(2).orEmpty()
-        val shouldRain = coveredSkycons.any {
-            it.value?.contains("RAIN") == true || it.value?.contains("STORM") == true
-        }
+        val shouldRain = coveredSkycons.any { classifyWeather(it.value).isPrecipitating }
         assertEquals(
             "分钟级降水的有无必须与窗口内天气一致（$coveredSkycons）",
             shouldRain,

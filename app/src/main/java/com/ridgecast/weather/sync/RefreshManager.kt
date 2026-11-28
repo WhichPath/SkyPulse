@@ -10,11 +10,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 统一刷新入口。
+ * 统一后台刷新入口（Widget、Notification、开机广播等）。
  *
- * 所有刷新来源（Widget、Notification、Home、开机广播等）
- * 统一调用 requestSync()，由 RefreshManager 决定是否需要联网。
- *
+ * 只使用已记住的坐标或首座已保存城市拉取天气，绝不触发定位。
  * RefreshManager 不直接联网，委托 WeatherSyncManager 执行。
  */
 @Singleton
@@ -41,82 +39,65 @@ class RefreshManager @Inject constructor(
         private set
 
     /**
-     * 统一刷新请求。
+     * 统一刷新请求（仅刷新天气，不触发定位）。
      *
      * @param reason 触发来源
-     * @param force 是否跳过限流（如用户手动刷新）
-     * @param forWidget 是否使用小组件专用定位流程（3层兜底：AMap → FusedLocation → 原生 LocationManager）
-     * @return SyncResult
+     * @param force 是否跳过限流与缓存新鲜度检查
+     * @param forWidget 是否使用小组件短超时网络预算
      */
     suspend fun requestSync(reason: SyncReason, force: Boolean = false, forWidget: Boolean = false): SyncResult {
         FileLogger.i(TAG, "requestSync($reason): ★ 请求开始, force=$force, forWidget=$forWidget, isSyncing=$isSyncing")
         val startTime = System.currentTimeMillis()
 
-        // 1. 并发控制：已有同步任务在执行中
         if (isSyncing && !force) {
             FileLogger.i(TAG, "requestSync($reason): [检查1] 已有同步任务在执行，跳过")
-            Log.d(TAG, "requestSync($reason): 已有同步任务在执行，跳过")
             return SyncResult.RateLimited
         }
 
         return syncMutex.withLock {
-            // 锁内复查：isSyncing 的读取在锁外，两个并发请求可能都看到 false。
-            // 这里在持有锁时复查，确保同一时间只有一个同步任务真正执行。
             if (isSyncing && !force) {
                 FileLogger.i(TAG, "requestSync($reason): [检查1b] 锁内复查：已有同步任务在执行，跳过")
                 return@withLock SyncResult.RateLimited
             }
 
-            // 2. 全局限流：距离上次同步不足 120 秒
             if (!force) {
                 val now = System.currentTimeMillis()
                 val elapsed = now - lastSyncTime
-                FileLogger.i(TAG, "requestSync($reason): [检查2] 距上次同步=${elapsed}ms, 限流阈值=${RefreshPolicy.GLOBAL_SYNC_INTERVAL_MS}ms")
                 if (RefreshPolicy.isGlobalRateLimited(now, lastSyncTime, force)) {
                     FileLogger.i(TAG, "requestSync($reason): [检查2] 距上次同步仅 ${elapsed}ms，跳过")
-                    Log.d(TAG, "requestSync($reason): 距上次同步仅 ${elapsed}ms，跳过")
                     return@withLock SyncResult.RateLimited
                 }
             }
 
-            // 3. 缓存检查：天气数据未过期则跳过（Repository 决定缓存策略）
-            if (!force) {
-                val city = cityRepository.getCurrentLocationCity()
-                    ?: cityRepository.getCities().firstOrNull()
-                if (city != null) {
-                    val isStale = weatherRepository.isCacheStale(city.id, RefreshPolicy.WEATHER_TTL_MS)
-                    val lastUpdated = weatherRepository.getLastFetchTime(city.id)
-                    val cacheAge = System.currentTimeMillis() - lastUpdated
-                    FileLogger.i(TAG, "requestSync($reason): [检查3] 城市=${city.name}, cityId=${city.id}, " +
-                        "缓存年龄=${cacheAge}ms, TTL=${RefreshPolicy.WEATHER_TTL_MS}ms, isStale=$isStale")
-                    if (RefreshPolicy.shouldSkipFreshCache(isStale, force)) {
-                        FileLogger.i(TAG, "requestSync($reason): [检查3] 缓存未过期，跳过同步")
-                        Log.d(TAG, "requestSync($reason): 缓存未过期，跳过")
-                        return@withLock SyncResult.RateLimited
-                    }
-                } else {
-                    FileLogger.w(TAG, "requestSync($reason): [检查3] 无城市数据，跳过缓存检查")
+            val primaryCity = cityRepository.getCurrentLocationCity()
+                ?: cityRepository.getCities().firstOrNull()
+
+            if (!force && primaryCity != null) {
+                val isStale = weatherRepository.isCacheStale(primaryCity.id, RefreshPolicy.WEATHER_TTL_MS)
+                if (RefreshPolicy.shouldSkipFreshCache(isStale, force)) {
+                    FileLogger.i(TAG, "requestSync($reason): [检查3] 缓存未过期，跳过同步")
+                    return@withLock SyncResult.RateLimited
                 }
             }
 
-            // 4. 执行同步
             isSyncing = true
             try {
                 FileLogger.i(TAG, "requestSync($reason): [步骤4] 开始执行同步, forWidget=$forWidget")
-                Log.i(TAG, "requestSync($reason): 开始同步")
-                val result = if (forWidget) {
-                    syncManager.refreshWeatherWithLocationForWidget()
+                val result = if (primaryCity != null && !primaryCity.isCurrentLocation) {
+                    syncManager.refreshWeather(primaryCity.id, primaryCity.longitude, primaryCity.latitude)
                 } else {
-                    syncManager.refreshWeatherWithLocation()
+                    syncManager.refreshCurrentLocationWeather(
+                        allowInitialLocation = false,
+                        force = force,
+                        forWidget = forWidget
+                    )
                 }
                 val elapsed = System.currentTimeMillis() - startTime
                 if (result is SyncResult.Success) {
                     lastSyncTime = System.currentTimeMillis()
                     FileLogger.i(TAG, "requestSync($reason): [步骤4] 同步成功, 耗时=${elapsed}ms")
-                    Log.i(TAG, "requestSync($reason): 同步成功")
                 } else {
                     FileLogger.w(TAG, "requestSync($reason): [步骤4] 同步失败 - $result, 耗时=${elapsed}ms")
-                    Log.w(TAG, "requestSync($reason): 同步失败 - $result")
                 }
                 result
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -138,7 +119,7 @@ class RefreshManager @Inject constructor(
  */
 enum class SyncReason {
     BOOT_COMPLETED,      // 开机广播
-    PERIODIC,            // 定时刷新（Widget 10分钟 / Notification 30分钟）
+    PERIODIC,            // 定时刷新（Widget / Notification）
     MANUAL,              // 用户手动点击刷新
     LOCATION_CHANGED,    // 定位变化
     CITY_CHANGED,        // 城市切换

@@ -1,7 +1,9 @@
 package com.ridgecast.weather.data.remote.qweather
 
+import com.ridgecast.weather.util.resolvedHourlyAqi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class QWeatherMapperTest {
@@ -55,5 +57,96 @@ class QWeatherMapperTest {
         assertEquals(179.0, result.aqi?.usa)
         assertEquals("不健康", result.description?.usa)
         assertEquals("O₃", result.primaryPollutant)
+    }
+
+    @Test
+    fun `mapAirHourly converts China cn-mee indexes to US AQI via primary pollutant`() {
+        // 和风官方说明：中国区空气质量预报不提供污染物详细数据，
+        // 逐时响应只有 indexes（cn-mee / cn-mee-1h），没有 pollutants。
+        // 已知首要污染物时，按中国标准反推浓度，再用美标公式换算。
+        val mockHourlyAir = QWeatherAirHourlyResponse(
+            hours = listOf(
+                QWeatherAirHour(
+                    forecastTime = "2026-11-07T05:00Z",
+                    indexes = listOf(
+                        QWeatherAirIndex(
+                            code = "cn-mee-1h",
+                            aqi = 100.0,
+                            category = "良",
+                            primaryPollutant = QWeatherAirPrimaryPollutant(code = "pm2p5")
+                        )
+                    ),
+                    pollutants = emptyList()
+                ),
+                QWeatherAirHour(
+                    forecastTime = "2026-11-07T06:00Z",
+                    indexes = listOf(
+                        QWeatherAirIndex(
+                            code = "cn-mee-1h",
+                            aqi = 100.0,
+                            category = "良",
+                            primaryPollutant = QWeatherAirPrimaryPollutant(code = "pm10")
+                        )
+                    ),
+                    pollutants = emptyList()
+                )
+            )
+        )
+
+        val result = QWeatherMapper.mapAirHourly(mockHourlyAir)
+        assertNotNull(result)
+        // PM2.5 75 μg/m³ -> 165；PM10 150 μg/m³ -> 98
+        assertEquals(listOf(165, 98), result!!.resolvedHourlyAqi())
+        // 换算成美标后不再使用官方中文等级，交给 UI 的美标阈值
+        assertEquals(null, result.aqi?.firstOrNull()?.category)
+        // 原始中国 AQI 仍保留在 chn 字段
+        assertEquals(100.0, result.aqi?.firstOrNull()?.value?.chn)
+    }
+
+    @Test
+    fun `mapAirHourly falls back to median when China primary pollutant is absent`() {
+        val mockHourlyAir = QWeatherAirHourlyResponse(
+            hours = listOf(
+                QWeatherAirHour(
+                    forecastTime = "2026-11-07T05:00Z",
+                    indexes = listOf(
+                        QWeatherAirIndex(code = "cn-mee-1h", aqi = 100.0, category = "良")
+                    ),
+                    pollutants = emptyList()
+                )
+            )
+        )
+
+        val result = QWeatherMapper.mapAirHourly(mockHourlyAir)
+        assertNotNull(result)
+        // 六种污染物换算值的中位数
+        assertEquals(listOf(128), result!!.resolvedHourlyAqi())
+        assertEquals(null, result.aqi?.firstOrNull()?.category)
+    }
+
+    @Test
+    fun `mapAirHourly still prefers pollutant series when available`() {
+        val mockHourlyAir = QWeatherAirHourlyResponse(
+            hours = listOf(
+                QWeatherAirHour(
+                    forecastTime = "2026-11-07T05:00Z",
+                    indexes = listOf(
+                        QWeatherAirIndex(code = "cn-mee-1h", aqi = 200.0, category = "重度污染")
+                    ),
+                    pollutants = listOf(
+                        QWeatherPollutant(
+                            code = "pm2p5",
+                            concentration = QWeatherConcentration(value = 10.0, unit = "μg/m3")
+                        )
+                    )
+                )
+            )
+        )
+
+        val result = QWeatherMapper.mapAirHourly(mockHourlyAir)
+        assertNotNull(result)
+        // 有分项浓度时不使用官方指数，保持本地 US EPA 口径（PM2.5 10 -> AQI 53）
+        assertNull(result!!.aqi)
+        assertEquals(listOf(53), result.resolvedHourlyAqi())
     }
 }

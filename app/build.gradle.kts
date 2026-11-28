@@ -37,8 +37,8 @@ android {
         applicationId = "com.ridgecast.weather"
         minSdk = 34
         targetSdk = 35
-        versionCode = 109
-        versionName = "1.0.9"
+        versionCode = 114
+        versionName = "1.0.14"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -87,6 +87,10 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 
 

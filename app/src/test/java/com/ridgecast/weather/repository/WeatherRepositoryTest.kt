@@ -1,6 +1,7 @@
 package com.ridgecast.weather.repository
 
 import com.ridgecast.weather.data.local.database.WeatherDao
+import com.ridgecast.weather.data.local.database.WeatherEntity
 import com.ridgecast.weather.data.remote.WeatherRemoteDataSource
 import com.ridgecast.weather.model.HourlyForecast
 import com.ridgecast.weather.model.HourlyValue
@@ -95,5 +96,24 @@ class WeatherRepositoryTest {
         coVerify(exactly = 1) {
             remoteDataSource.getWeather(116.4074, 39.9042, true)
         }
+    }
+
+    @Test
+    fun `parseWeatherEntity caches parsed response by cityId and lastUpdated`() {
+        val entity = WeatherEntity(
+            cityId = "city_cache_test",
+            responseJson = """{"status":"ok"}""",
+            lastUpdated = 1_000L
+        )
+
+        val first = repository.parseWeatherEntity(entity)
+        // Corrupt JSON with same lastUpdated should still return cached parsed instance
+        val cachedHit = repository.parseWeatherEntity(entity.copy(responseJson = "not-valid-json"))
+        // Updated timestamp invalidates cache and re-parses
+        val updated = repository.parseWeatherEntity(entity.copy(responseJson = """{"status":"updated"}""", lastUpdated = 2_000L))
+
+        assertEquals("ok", first?.status)
+        assertTrue(first === cachedHit)
+        assertEquals("updated", updated?.status)
     }
 }

@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import com.ridgecast.weather.ui.components.LucideIcon
+import com.ridgecast.weather.ui.components.icons.LucideIcon
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,14 +28,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.ridgecast.weather.BuildConfig
-import com.ridgecast.weather.data.ThemeMode
-import com.ridgecast.weather.data.WeatherSettings
+import com.ridgecast.weather.repository.ThemeMode
+import com.ridgecast.weather.repository.WeatherSettings
 import com.ridgecast.weather.data.remote.qweather.QWeatherConnectionResult
 import com.ridgecast.weather.data.remote.qweather.QWeatherCredentials
-import com.ridgecast.weather.ui.components.liquidGlass
+import com.ridgecast.weather.ui.components.glass.liquidGlass
 import com.ridgecast.weather.ui.glass.GlassStyles
-import com.ridgecast.weather.ui.components.QWeatherApiSettingsSection
-import com.ridgecast.weather.ui.components.secondaryGlassSurface
+import com.ridgecast.weather.ui.components.cards.QWeatherApiSettingsSection
+import com.ridgecast.weather.ui.components.glass.secondaryGlassSurface
 import com.ridgecast.weather.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)

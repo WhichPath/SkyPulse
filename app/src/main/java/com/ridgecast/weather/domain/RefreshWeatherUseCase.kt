@@ -10,7 +10,6 @@ import javax.inject.Singleton
  * 天气刷新的业务逻辑封装。
  *
  * 封装所有天气刷新场景，ViewModel 不再直接调用 SyncManager。
- * 职责：协调 SyncManager 完成不同场景的天气刷新。
  */
 @Singleton
 class RefreshWeatherUseCase @Inject constructor(
@@ -18,63 +17,43 @@ class RefreshWeatherUseCase @Inject constructor(
 ) {
 
     /**
-     * 下拉刷新专用的定位 + 天气刷新入口。
+     * 下拉刷新专用的定位 + 天气刷新入口（唯一主动触发重定位的场景）。
      */
     suspend fun refreshCurrentLocationManual(
-        timeoutMs: Long = 7000L,
+        locationTimeoutMs: Long = WeatherSyncManager.MANUAL_LOCATION_TIMEOUT_MS,
         onFetchingWeather: (() -> Unit)? = null
     ): ManualRefreshResult {
-        return syncManager.refreshCurrentLocationManual(timeoutMs = timeoutMs, onFetchingWeather = onFetchingWeather)
-    }
-
-    /**
-     * 通过 GPS 定位刷新天气。
-     * 完整流程：定位解析 → 更新城市坐标 → 获取天气 → 写入 Room；若定位信号不佳则降级使用上次位置。
-     */
-    suspend fun refreshWithLocation(
-        highAccuracy: Boolean = true,
-        force: Boolean = true,
-        onFetchingWeather: (() -> Unit)? = null
-    ): SyncResult {
-        return syncManager.refreshWeatherWithLocation(
-            highAccuracy = highAccuracy,
-            force = force,
+        return syncManager.refreshCurrentLocationManual(
+            locationTimeoutMs = locationTimeoutMs,
             onFetchingWeather = onFetchingWeather
         )
     }
 
     /**
-     * 首页快路径：优先用已确认的当前定位坐标刷新天气，不把完整定位链路放进用户可见等待中。
+     * 使用已记住的当前位置坐标刷新天气。
+     *
+     * @param allowInitialLocation 仅首次冷启动从未成功定位时设为 true，执行一次初始定位；
+     *                             一旦已记住坐标，永不触发定位。
      */
-    suspend fun refreshCurrentLocationFast(): SyncResult {
-        return syncManager.refreshCurrentLocationFast()
+    suspend fun refreshCurrentLocationWeather(
+        allowInitialLocation: Boolean = false,
+        onLocating: (() -> Unit)? = null,
+        onFetchingWeather: (() -> Unit)? = null
+    ): SyncResult {
+        return syncManager.refreshCurrentLocationWeather(
+            allowInitialLocation = allowInitialLocation,
+            onLocating = onLocating,
+            onFetchingWeather = onFetchingWeather
+        )
     }
 
     /**
-     * 后台校准当前位置。用于保持当前定位最终准确，但不阻塞首页刷新体验。
-     */
-    suspend fun calibrateCurrentLocation(force: Boolean = false): SyncResult {
-        return syncManager.calibrateCurrentLocation(force = force)
-    }
-
-    /**
-     * 使用已有的真实定位缓存或第一个手动城市获取天气。
-     * 不再用北京作为当前定位的隐式兜底，避免污染 current_location 缓存。
-     */
-    suspend fun refreshDefault(): SyncResult {
-        return syncManager.refreshWeatherDefault()
-    }
-
-    /**
-     * 为指定城市刷新天气（已知坐标）。
+     * 为指定手动/收藏城市刷新天气（已知坐标，不触发定位）。
      */
     suspend fun refreshCity(cityId: String, longitude: Double, latitude: Double): SyncResult {
         return syncManager.refreshWeather(cityId, longitude, latitude)
     }
 
-    /**
-     * 检查指定城市是否最近已刷新过（限流判断）。
-     */
     fun isRecentlyFetched(cityId: String?): Boolean {
         return syncManager.isRecentlyFetched(cityId)
     }

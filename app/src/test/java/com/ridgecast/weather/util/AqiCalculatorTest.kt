@@ -115,4 +115,27 @@ class AqiCalculatorTest {
         assertEquals("不健康", resultPpb.category)
         assertEquals("O₃", resultPpb.primaryPollutant)
     }
+
+    @Test
+    fun `calculatePm25Aqi matches 2024 EPA hazardous breakpoints`() {
+        // 40 CFR Part 58 Appendix G (2024-05-06 生效): 225.5-325.4 μg/m³ -> AQI 301-500
+        assertEquals(50, AqiCalculator.calculatePm25Aqi(9.0))
+        assertEquals(51, AqiCalculator.calculatePm25Aqi(9.1))
+        assertEquals(300, AqiCalculator.calculatePm25Aqi(225.4))
+        assertEquals(301, AqiCalculator.calculatePm25Aqi(225.5))
+        assertEquals(350, AqiCalculator.calculatePm25Aqi(250.0))
+        assertEquals(500, AqiCalculator.calculatePm25Aqi(325.4))
+        assertEquals(500, AqiCalculator.calculatePm25Aqi(500.0))
+    }
+
+    @Test
+    fun `calculate truncates fractional ppb and ppm inputs to avoid breakpoint gaps`() {
+        // 若不截断，54.5 ppb O3 / 35.5 ppb SO2 / 53.5 ppb NO2 / 4.45 ppm CO 会落进断点缝隙返回 null
+        assertEquals(50, AqiCalculator.calculateO3Aqi(54.5, "ppb"))
+        assertEquals(50, AqiCalculator.calculateSo2Aqi(35.5, "ppb"))
+        assertEquals(50, AqiCalculator.calculateNo2Aqi(53.5, "ppb"))
+        assertEquals(50, AqiCalculator.calculateCoAqi(4.45, "ppm"))
+        // 兼容 Unicode Micro Sign (U+00B5)：500 µg/m³ -> 0.4 ppm -> AQI 5
+        assertEquals(5, AqiCalculator.calculateCoAqi(500.0, "µg/m³"))
+    }
 }

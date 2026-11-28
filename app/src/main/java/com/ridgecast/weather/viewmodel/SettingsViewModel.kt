@@ -2,10 +2,10 @@ package com.ridgecast.weather.viewmodel
 
 import android.content.Context
 import androidx.lifecycle.ViewModel
-import com.ridgecast.weather.data.QWeatherCredentialStore
-import com.ridgecast.weather.data.SettingsRepository
-import com.ridgecast.weather.data.ThemeMode
-import com.ridgecast.weather.data.WeatherSettings
+import com.ridgecast.weather.data.local.prefs.QWeatherCredentialStore
+import com.ridgecast.weather.repository.SettingsRepository
+import com.ridgecast.weather.repository.ThemeMode
+import com.ridgecast.weather.repository.WeatherSettings
 import com.ridgecast.weather.data.remote.qweather.QWeatherConnectionResult
 import com.ridgecast.weather.data.remote.qweather.QWeatherCredentialTester
 import com.ridgecast.weather.data.remote.qweather.QWeatherCredentials

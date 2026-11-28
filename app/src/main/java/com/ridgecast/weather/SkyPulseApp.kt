@@ -28,8 +28,8 @@ class SkyPulseApp : Application(), Configuration.Provider {
         FileLogger.initCrashHandler()
 
         WeatherNotificationScheduler.scheduleIfNeeded(this)
-        WeatherWidgetProvider.enqueueWorker(this)
-        WeatherWidgetMediumProvider.enqueueWorker(this)
-        WeatherWidget4x2Provider.enqueueWorker(this)
+        WeatherWidgetProvider.enqueueWorkerIfActive(this)
+        WeatherWidgetMediumProvider.enqueueWorkerIfActive(this)
+        WeatherWidget4x2Provider.enqueueWorkerIfActive(this)
     }
 }

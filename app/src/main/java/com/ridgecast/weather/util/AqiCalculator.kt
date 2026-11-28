@@ -29,70 +29,65 @@ object AqiCalculator {
         val iHigh: Int
     )
 
-    // PM2.5 浓度分界点 (μg/m³，24小时平均，EPA 最新标准)
+    // PM2.5 浓度分界点 (μg/m³，24小时平均，EPA 40 CFR Part 58 Appendix G 2024-05-06 最新标准)
+    // 注：EPA-454/B-24-002 起取消 Hazardous 301-400/401-500 拆分，合并为单段 301-500 (225.5-325.4)
     private val PM25_BREAKPOINTS = listOf(
         Breakpoint(0.0, 9.0, 0, 50),
         Breakpoint(9.1, 35.4, 51, 100),
         Breakpoint(35.5, 55.4, 101, 150),
         Breakpoint(55.5, 125.4, 151, 200),
         Breakpoint(125.5, 225.4, 201, 300),
-        Breakpoint(225.5, 325.4, 301, 400),
-        Breakpoint(325.5, 500.4, 401, 500)
+        Breakpoint(225.5, 325.4, 301, 500)
     )
 
-    // PM10 浓度分界点 (μg/m³，24小时平均)
+    // PM10 浓度分界点 (μg/m³，24小时平均，40 CFR Part 58 Appendix G Table 2)
     private val PM10_BREAKPOINTS = listOf(
         Breakpoint(0.0, 54.0, 0, 50),
         Breakpoint(55.0, 154.0, 51, 100),
         Breakpoint(155.0, 254.0, 101, 150),
         Breakpoint(255.0, 354.0, 151, 200),
         Breakpoint(355.0, 424.0, 201, 300),
-        Breakpoint(425.0, 504.0, 301, 400),
-        Breakpoint(505.0, 604.0, 401, 500)
+        Breakpoint(425.0, 604.0, 301, 500)
     )
 
-    // O3 浓度分界点 (ppb，8小时 / 1小时)
+    // O3 浓度分界点 (ppb，0-300 为 8 小时表，301-500 衔接 1 小时上限 604 ppb 避免 201-404 断层)
     private val O3_BREAKPOINTS = listOf(
         Breakpoint(0.0, 54.0, 0, 50),
         Breakpoint(55.0, 70.0, 51, 100),
         Breakpoint(71.0, 85.0, 101, 150),
         Breakpoint(86.0, 105.0, 151, 200),
         Breakpoint(106.0, 200.0, 201, 300),
-        Breakpoint(201.0, 504.0, 301, 400),
-        Breakpoint(505.0, 604.0, 401, 500)
+        Breakpoint(201.0, 604.0, 301, 500)
     )
 
-    // CO 浓度分界点 (ppm)
+    // CO 浓度分界点 (ppm，8小时平均，40 CFR Part 58 Appendix G Table 2)
     private val CO_BREAKPOINTS = listOf(
         Breakpoint(0.0, 4.4, 0, 50),
         Breakpoint(4.5, 9.4, 51, 100),
         Breakpoint(9.5, 12.4, 101, 150),
         Breakpoint(12.5, 15.4, 151, 200),
         Breakpoint(15.5, 30.4, 201, 300),
-        Breakpoint(30.5, 40.4, 301, 400),
-        Breakpoint(40.5, 50.4, 401, 500)
+        Breakpoint(30.5, 50.4, 301, 500)
     )
 
-    // SO2 浓度分界点 (ppb)
+    // SO2 浓度分界点 (ppb，40 CFR Part 58 Appendix G Table 2)
     private val SO2_BREAKPOINTS = listOf(
         Breakpoint(0.0, 35.0, 0, 50),
         Breakpoint(36.0, 75.0, 51, 100),
         Breakpoint(76.0, 185.0, 101, 150),
         Breakpoint(186.0, 304.0, 151, 200),
         Breakpoint(305.0, 604.0, 201, 300),
-        Breakpoint(605.0, 804.0, 301, 400),
-        Breakpoint(805.0, 1004.0, 401, 500)
+        Breakpoint(605.0, 1004.0, 301, 500)
     )
 
-    // NO2 浓度分界点 (ppb)
+    // NO2 浓度分界点 (ppb，1小时平均，40 CFR Part 58 Appendix G Table 2)
     private val NO2_BREAKPOINTS = listOf(
         Breakpoint(0.0, 53.0, 0, 50),
         Breakpoint(54.0, 100.0, 51, 100),
         Breakpoint(101.0, 360.0, 101, 150),
         Breakpoint(361.0, 649.0, 151, 200),
         Breakpoint(650.0, 1249.0, 201, 300),
-        Breakpoint(1250.0, 1649.0, 301, 400),
-        Breakpoint(1650.0, 2049.0, 401, 500)
+        Breakpoint(1250.0, 2049.0, 301, 500)
     )
 
     /**
@@ -184,7 +179,7 @@ object AqiCalculator {
     fun calculateO3Aqi(o3: Double?, unit: String? = null): Int? {
         if (o3 == null) return null
         val ppb = if (unit?.trim()?.equals("ppb", ignoreCase = true) == true) {
-            o3
+            kotlin.math.floor(o3)
         } else {
             when {
                 o3 > 1.0 -> kotlin.math.floor(o3 / 1.963)
@@ -199,8 +194,10 @@ object AqiCalculator {
         if (co == null) return null
         val u = unit?.trim()?.lowercase()
         val ppm = when {
-            u == "ppm" -> co
-            u == "ug/m3" || u == "μg/m3" || u == "μg/m³" -> kotlin.math.floor((co / 1000.0 * 0.873) * 10) / 10.0
+            u == "ppm" -> kotlin.math.floor(co * 10) / 10.0
+            u == "ug/m3" || u == "ug/m³" ||
+                u == "μg/m3" || u == "μg/m³" ||
+                u == "µg/m3" || u == "µg/m³" -> kotlin.math.floor((co / 1000.0 * 0.873) * 10) / 10.0
             else -> kotlin.math.floor((co * 0.873) * 10) / 10.0
         }
         return computeSubIndex(ppm, CO_BREAKPOINTS)
@@ -209,7 +206,7 @@ object AqiCalculator {
     fun calculateSo2Aqi(so2: Double?, unit: String? = null): Int? {
         if (so2 == null) return null
         val ppb = if (unit?.trim()?.equals("ppb", ignoreCase = true) == true) {
-            so2
+            kotlin.math.floor(so2)
         } else {
             kotlin.math.floor(so2 * 0.3817)
         }
@@ -219,7 +216,7 @@ object AqiCalculator {
     fun calculateNo2Aqi(no2: Double?, unit: String? = null): Int? {
         if (no2 == null) return null
         val ppb = if (unit?.trim()?.equals("ppb", ignoreCase = true) == true) {
-            no2
+            kotlin.math.floor(no2)
         } else {
             kotlin.math.floor(no2 * 0.5319)
         }

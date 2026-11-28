@@ -49,7 +49,7 @@ data class WeatherResult(
  * 2. **本地兜底**：接口不可用/返回异常值时，用本地 NOAA 太阳位置算法
  *    与 Meeus 月历算法重算（零网络，精度足够驱动 UI）。
  *
- * 字段为 null 即表示"该来源不可用"，由 [com.ridgecast.weather.ui.components.rememberGlassLight]
+ * 字段为 null 即表示"该来源不可用"，由 [com.ridgecast.weather.ui.components.glass.rememberGlassLight]
  * 回落到本地计算。
  */
 @JsonClass(generateAdapter = true)
@@ -272,7 +272,9 @@ data class HourlyAirQuality(
 @JsonClass(generateAdapter = true)
 data class HourlyAqiValue(
     val datetime: String? = null,
-    val value: AirQualityIndex? = null
+    val value: AirQualityIndex? = null,
+    /** 官方逐时 AQI 的等级文案（如「良」）；本地自算时为 null。 */
+    val category: String? = null
 )
 
 @JsonClass(generateAdapter = true)

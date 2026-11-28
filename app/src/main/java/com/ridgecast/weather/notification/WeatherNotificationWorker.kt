@@ -1,22 +1,17 @@
 package com.ridgecast.weather.notification
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.SharedPreferences
-import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.ridgecast.weather.R
 import com.ridgecast.weather.repository.CityRepository
 import com.ridgecast.weather.repository.WeatherRepository
-import com.ridgecast.weather.sync.RefreshPolicy
 import com.ridgecast.weather.sync.RefreshManager
+import com.ridgecast.weather.sync.RefreshPolicy
 import com.ridgecast.weather.sync.SyncReason
 import com.ridgecast.weather.util.WeatherUtils
 import dagger.assisted.Assisted
@@ -27,10 +22,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 定期天气通知 Worker（30分钟周期）。
+ * 定期天气通知 Worker（30 分钟周期）。
  *
- * Phase 3 架构：从 Room 读取天气数据，不直接请求 API。
- * 如果数据过期，委托 SyncManager 刷新。
+ * 从 Room 读取天气数据，不直接请求 API；数据过期时委托 RefreshManager 刷新（不触发定位）。
  */
 @HiltWorker
 class WeatherNotificationWorker @AssistedInject constructor(
@@ -61,8 +55,8 @@ class WeatherNotificationWorker @AssistedInject constructor(
                 return Result.success()
             }
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            createChannel(nm)
-            if (!isAlertChannelEnabled(nm)) {
+            NotificationHelper.createChannel(nm)
+            if (!NotificationHelper.isAlertChannelEnabled(nm)) {
                 Log.w(TAG, "Weather alert channel disabled, skipping weather alerts")
                 return Result.success()
             }
@@ -72,11 +66,7 @@ class WeatherNotificationWorker @AssistedInject constructor(
             val city = cities.firstOrNull { it.isCurrentLocation } ?: cities.firstOrNull()
                 ?: return Result.success()
 
-            // 检查数据是否过期（Repository 决定缓存策略）
-            val isCacheStale = repository.isCacheStale(city.id, RefreshPolicy.NOTIFICATION_CACHE_TTL_MS)
-
-            if (isCacheStale) {
-                // 数据过期，通过 RefreshManager 请求同步
+            if (repository.isCacheStale(city.id, RefreshPolicy.NOTIFICATION_CACHE_TTL_MS)) {
                 try {
                     refreshManager.requestSync(SyncReason.PERIODIC)
                 } catch (e: Exception) {
@@ -84,63 +74,28 @@ class WeatherNotificationWorker @AssistedInject constructor(
                 }
             }
 
-            // 从 Room 读取天气数据
             val weather = repository.getWeatherFromCache(city.id) ?: return Result.success()
-
-            // Initialize deduplicator and clean up expired records
-            val dedup = NotificationDeduplicator(context)
-            dedup.cleanup()
+            val dedup = NotificationDeduplicator(context).apply { cleanup() }
 
             val realtime = weather.result?.realtime
             val daily = weather.result?.daily
-
             val skycon = realtime?.skycon ?: "UNKNOWN"
             val windSpeed = realtime?.wind?.speed ?: 0.0
             val gustSpeed = weather.result?.hourly?.gust?.firstOrNull { it.value != null }?.value
-            val weatherDesc = getWeatherDesc(skycon)
-
+            val weatherDesc = WeatherUtils.getWeatherInfo(skycon).description
             val maxTemp = WeatherUtils.todayTemperature(daily)?.max?.toInt() ?: 0
 
-            val minutely = weather.result?.minutely
-            val minutelyDesc = minutely?.description ?: ""
-            val precip2h = minutely?.precipitation_2h
-            val minutelyOk = minutely?.status == "ok"
-            val hasMinutelyRain = minutelyOk && !precip2h.isNullOrEmpty() && run {
-                var maxConsecutive = 0
-                var current = 0
-                for (v in precip2h) {
-                    if (v >= 0.01) { current++; if (current > maxConsecutive) maxConsecutive = current }
-                    else { current = 0 }
-                }
-                maxConsecutive >= 3
-            }
-            val maxMinutelyPrecip = precip2h?.maxOrNull() ?: 0.0
-            val realtimePrecip = realtime?.precipitation?.local?.intensity ?: 0.0
-            val effectivePrecip = maxOf(maxMinutelyPrecip, realtimePrecip)
-            val precipIntensityDesc = when {
-                effectivePrecip >= 0.15 -> "强雨"
-                effectivePrecip >= 0.08 -> "中雨"
-                effectivePrecip >= 0.03 -> "小雨"
-                effectivePrecip > 0 -> "毛毛雨"
-                else -> weatherDesc
-            }
             if (prefs.getBoolean("rain_alert", true)) {
-                if (hasMinutelyRain) {
-                    if (dedup.shouldNotifyRain()) {
-                        val title = buildNotificationTitle("短临降水提醒", precipIntensityDesc)
-                        val body = if (minutelyDesc.isNotBlank()) {
-                            minutelyDesc
-                        } else {
-                            "当前降水强度: $precipIntensityDesc，请注意出行带伞"
-                        }
-                        sendNotification(nm, 1, title, body)
-                    }
+                val rainAlert = NotificationHelper.evaluateMinutelyRain(weather, weatherDesc)
+                if (rainAlert != null && dedup.shouldNotifyRain()) {
+                    NotificationHelper.sendNotification(context, nm, 1, rainAlert.title, rainAlert.body)
                 }
             }
 
             if (prefs.getBoolean("temp_change_alert", false)) {
                 val todayTemp = WeatherUtils.todayTemperature(daily)
                 maybeNotifyTemperatureChange(
+                    context = context,
                     prefs = prefs,
                     dedup = dedup,
                     nm = nm,
@@ -148,33 +103,25 @@ class WeatherNotificationWorker @AssistedInject constructor(
                     todayDate = todayTemp?.date
                 )
             }
+
             if (prefs.getBoolean("wind_alert", false)) {
                 val windAlert = WindAlertPolicy.evaluate(windSpeed, gustSpeed)
-                if (windAlert != null) {
-                    if (dedup.shouldNotifyWind()) {
-                        val detail = if (windAlert.isGust) {
-                            "${windAlert.level}阵风"
-                        } else {
-                            "${windAlert.level}大风"
-                        }
-                        val title = buildNotificationTitle("大风提醒", detail)
-                        val body = if (windAlert.isGust) {
-                            "当前阵风 ${windAlert.speed}km/h，请注意防风，避免高空作业"
-                        } else {
-                            "当前风速 ${windAlert.speed}km/h，请注意防风，避免高空作业"
-                        }
-                        sendNotification(nm, 4, title, body)
+                if (windAlert != null && dedup.shouldNotifyWind()) {
+                    val detail = if (windAlert.isGust) "${windAlert.level}阵风" else "${windAlert.level}大风"
+                    val title = NotificationHelper.buildNotificationTitle("大风提醒", detail)
+                    val body = if (windAlert.isGust) {
+                        "当前阵风 ${windAlert.speed}km/h，请注意防风，避免高空作业"
+                    } else {
+                        "当前风速 ${windAlert.speed}km/h，请注意防风，避免高空作业"
                     }
+                    NotificationHelper.sendNotification(context, nm, 4, title, body)
                 }
             }
-            if (prefs.getBoolean("typhoon_alert", true)) {
-                if (skycon == "STORM_RAIN") {
-                    if (dedup.shouldNotifyExtreme()) {
-                        val title = buildNotificationTitle("极端天气提醒", "暴雨")
-                        val body = "当前已出现暴雨天气，最高温 ${maxTemp}°C，请尽量避免外出，注意安全"
-                        sendNotification(nm, 5, title, body)
-                    }
-                }
+
+            if (prefs.getBoolean("typhoon_alert", true) && skycon == "STORM_RAIN" && dedup.shouldNotifyExtreme()) {
+                val title = NotificationHelper.buildNotificationTitle("极端天气提醒", "暴雨")
+                val body = "当前已出现暴雨天气，最高温 ${maxTemp}°C，请尽量避免外出，注意安全"
+                NotificationHelper.sendNotification(context, nm, 5, title, body, NotificationCompat.PRIORITY_DEFAULT)
             }
 
             Result.success()
@@ -184,6 +131,7 @@ class WeatherNotificationWorker @AssistedInject constructor(
     }
 
     private fun maybeNotifyTemperatureChange(
+        context: Context,
         prefs: SharedPreferences,
         dedup: NotificationDeduplicator,
         nm: NotificationManager,
@@ -201,9 +149,9 @@ class WeatherNotificationWorker @AssistedInject constructor(
             val absDiff = kotlin.math.abs(diff)
             if (absDiff >= 8 && dedup.shouldNotifyTempChange()) {
                 val direction = if (diff > 0) "升温" else "降温"
-                val title = buildNotificationTitle("变温提醒", "剧烈$direction")
+                val title = NotificationHelper.buildNotificationTitle("变温提醒", "剧烈$direction")
                 val body = "今日最高温 ${kotlin.math.round(todayMax).toInt()}°C，比昨日${direction}${kotlin.math.round(absDiff).toInt()}°C，请注意增减衣物"
-                sendNotification(nm, 3, title, body)
+                NotificationHelper.sendNotification(context, nm, 3, title, body)
             }
         }
 
@@ -228,78 +176,6 @@ class WeatherNotificationWorker @AssistedInject constructor(
             format.format(calendar.time) == previous
         } catch (_: Exception) {
             false
-        }
-    }
-
-    private fun createChannel(nm: NotificationManager) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "天气提醒", NotificationManager.IMPORTANCE_DEFAULT)
-            nm.createNotificationChannel(channel)
-        }
-    }
-
-    private fun isAlertChannelEnabled(nm: NotificationManager): Boolean {
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-            nm.getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
-    }
-
-    private fun buildNotificationTitle(prefix: String, detail: String): String {
-        val cleanDetail = detail.trim()
-        return if (cleanDetail.isBlank()) prefix else "$prefix · $cleanDetail"
-    }
-
-    @Suppress("MissingPermission")
-    private fun sendNotification(nm: NotificationManager, id: Int, title: String, body: String) {
-        if (!WeatherNotificationScheduler.canPostNotifications(applicationContext)) return
-
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(createMainActivityIntent())
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .build()
-        nm.notify(id, notification)
-    }
-
-    private fun createMainActivityIntent(): PendingIntent {
-        val intent = Intent(applicationContext, com.ridgecast.weather.MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        return PendingIntent.getActivity(
-            applicationContext, 0, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-    }
-
-    private fun getWeatherDesc(skycon: String?): String {
-        return when (skycon) {
-            "CLEAR_DAY" -> "晴"
-            "CLEAR_NIGHT" -> "晴"
-            "PARTLY_CLOUDY_DAY" -> "多云"
-            "PARTLY_CLOUDY_NIGHT" -> "多云"
-            "CLOUDY" -> "阴"
-            "SHOWER_RAIN" -> "阵雨"
-            "SHOWER_SNOW" -> "阵雪"
-            "LIGHT_RAIN" -> "小雨"
-            "MODERATE_RAIN" -> "中雨"
-            "HEAVY_RAIN" -> "大雨"
-            "STORM_RAIN" -> "暴雨"
-            "THUNDER_SHOWER" -> "雷阵雨"
-            "SLEET" -> "雨夹雪"
-            "HAIL" -> "冰雹"
-            "FOG" -> "雾"
-            "LIGHT_SNOW" -> "小雪"
-            "MODERATE_SNOW" -> "中雪"
-            "HEAVY_SNOW" -> "大雪"
-            "STORM_SNOW" -> "暴雪"
-            "WIND" -> "大风"
-            "DUST" -> "浮尘"
-            "SAND" -> "沙尘"
-            "LIGHT_HAZE", "MODERATE_HAZE", "HEAVY_HAZE" -> "霾"
-            else -> "未知"
         }
     }
 }

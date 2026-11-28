@@ -32,11 +32,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.ridgecast.weather.ui.components.LocalGlassBackdrop
-import com.ridgecast.weather.ui.components.LocalGlassLight
-import com.ridgecast.weather.ui.components.rememberGlassLight
-import com.ridgecast.weather.ui.components.LucideIcon
-import com.ridgecast.weather.ui.components.liquidGlass
+import com.ridgecast.weather.ui.components.glass.LocalGlassBackdrop
+import com.ridgecast.weather.ui.components.glass.LocalGlassLight
+import com.ridgecast.weather.ui.components.glass.rememberGlassLight
+import com.ridgecast.weather.ui.components.icons.LucideIcon
+import com.ridgecast.weather.ui.components.glass.liquidGlass
 import com.ridgecast.weather.ui.glass.GlassStyles
 import com.ridgecast.weather.ui.theme.SkyPulseDesignSystem
 import com.ridgecast.weather.ui.theme.SunnyGradient
@@ -145,8 +145,8 @@ fun PermissionOnboardingScreen(
                     )
                     OnboardingGlassRow(
                         icon = "crosshair",
-                        title = "小组件定位（建议）",
-                        description = "请在系统设置中将定位权限设为「始终允许」，以确保小组件正常更新"
+                        title = "按需更新位置",
+                        description = "首次定位成功后会自动记住当前位置，之后仅在首屏下拉刷新时重新定位，省电更迅速"
                     )
                 }
 

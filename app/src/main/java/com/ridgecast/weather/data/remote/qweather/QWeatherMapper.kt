@@ -16,6 +16,7 @@ import com.ridgecast.weather.model.DailyTemperature
 import com.ridgecast.weather.model.DailyValue
 import com.ridgecast.weather.model.DailyWind
 import com.ridgecast.weather.model.HourlyAirQuality
+import com.ridgecast.weather.model.HourlyAqiValue
 import com.ridgecast.weather.model.HourlyForecast
 import com.ridgecast.weather.model.HourlyLifeIndex
 import com.ridgecast.weather.model.HourlySkycon
@@ -34,6 +35,7 @@ import com.ridgecast.weather.model.WeatherResult
 import com.ridgecast.weather.model.Wind
 import com.ridgecast.weather.model.sortedByPublishTimeDescending
 import com.ridgecast.weather.util.AqiCalculator
+import com.ridgecast.weather.util.ChinaAqiConverter
 import com.ridgecast.weather.util.WeatherUtils
 import java.util.Calendar
 import java.util.TimeZone
@@ -216,7 +218,11 @@ object QWeatherMapper {
             val raw = pollutants.firstOrNull { it.code == code }?.concentration?.unit?.trim()
             return when {
                 raw.isNullOrBlank() -> defaultUnit
-                raw.equals("ug/m3", ignoreCase = true) || raw.equals("μg/m3", ignoreCase = true) -> "μg/m³"
+                raw.equals("ug/m3", ignoreCase = true) ||
+                    raw.equals("ug/m³", ignoreCase = true) ||
+                    raw.equals("μg/m3", ignoreCase = true) ||
+                    raw.equals("µg/m3", ignoreCase = true) ||
+                    raw.equals("µg/m³", ignoreCase = true) -> "μg/m³"
                 raw.equals("mg/m3", ignoreCase = true) || raw.equals("mg/m³", ignoreCase = true) -> "mg/m³"
                 raw.equals("ppb", ignoreCase = true) -> "ppb"
                 raw.equals("ppm", ignoreCase = true) -> "ppm"
@@ -304,11 +310,36 @@ object QWeatherMapper {
     }
 
     /**
+     * 逐时 AQI 回退时可接受的官方指数代码，按优先级排列。
+     *
+     * 和风「中国空气质量说明」明确：**空气质量预报不提供污染物详细数据**，
+     * 国内逐时响应只有 `indexes`（通常是 `cn-mee-1h` / `cn-mee`），
+     * `pollutants` 为空。此时必须直接使用 `indexes[].aqi`，否则整行无数据。
+     *
+     * 仅收录 **0-500 量表** 的指数；QAQI(0-10)、DAQI(1-10)、EAQI(1-6)、
+     * AQHI(1-10+) 等与逐时行的 0-500 色阶不兼容，不能直接塞进来。
+     */
+    private val HOURLY_AQI_INDEX_PRIORITY = listOf(
+        "cn-mee-1h", // 中国 AQI-1H（逐时首选）
+        "cn-mee",    // 中国 AQI
+        "us-epa",    // 美国 AQI
+        "us-epa-nc", // 美国 NowCast
+        "mo-smg",    // 中国澳门 AQI
+        "tw-me",     // 中国台湾省 AQI
+        "kr-moe",    // 韩国 CAI
+        "th-pcd",    // 泰国 AQI
+        "sg-nea"     // 新加坡 PSI
+    )
+
+    /**
      * 逐小时空气质量（/airquality/v1/hourly，未来 24 小时）。
      *
-     * 与实况同构：**只映射原始观测量**（各污染物浓度 + 单位），
-     * 逐时 AQI 由 App 用本地 US EPA 算法自算
-     * （官方逐时 `indexes` 只有 qaqi / gb-defra，没有 us-epa）。
+     * 两种上游形态：
+     * 1. **全球多数地区**：返回 `pollutants`（分项浓度 + 单位），
+     *    逐时 AQI 由 App 用本地 US EPA 算法自算（官方逐时 indexes 通常没有 us-epa）；
+     * 2. **中国**：官方明确「空气质量预报中不支持污染物的详细数据」，
+     *    只返回 `indexes`（cn-mee / cn-mee-1h），没有 `pollutants`。
+     *    此时直接映射官方逐时 AQI，否则会出现「开关打开只有一条空行」。
      */
     internal fun mapAirHourly(air: QWeatherAirHourlyResponse?): HourlyAirQuality? {
         val hours = air?.hours ?: return null
@@ -329,7 +360,11 @@ object QWeatherMapper {
                 .firstOrNull { it.isNotBlank() }
                 ?: return defaultUnit
             return when {
-                raw.equals("ug/m3", ignoreCase = true) || raw.equals("μg/m3", ignoreCase = true) -> "μg/m³"
+                raw.equals("ug/m3", ignoreCase = true) ||
+                    raw.equals("ug/m³", ignoreCase = true) ||
+                    raw.equals("μg/m3", ignoreCase = true) ||
+                    raw.equals("µg/m3", ignoreCase = true) ||
+                    raw.equals("µg/m³", ignoreCase = true) -> "μg/m³"
                 raw.equals("mg/m3", ignoreCase = true) || raw.equals("mg/m³", ignoreCase = true) -> "mg/m³"
                 raw.equals("ppb", ignoreCase = true) -> "ppb"
                 raw.equals("ppm", ignoreCase = true) -> "ppm"
@@ -343,9 +378,50 @@ object QWeatherMapper {
         val so2 = series("so2")
         val no2 = series("no2")
         val co = series("co")
-        if (pm25 == null && pm10 == null && o3 == null && so2 == null && no2 == null && co == null) {
-            return null
+        val hasPollutants = listOfNotNull(pm25, pm10, o3, so2, no2, co).isNotEmpty()
+
+        // 中国区预报没有 pollutants，只能回退到官方 indexes。
+        // 非中国区仍优先用分项浓度自算，保持与实况卡同一套 US EPA 口径。
+        val officialAqi = if (hasPollutants) {
+            null
+        } else {
+            hours.map { hour ->
+                val index = HOURLY_AQI_INDEX_PRIORITY.firstNotNullOfOrNull { code ->
+                    hour.indexes?.firstOrNull { it.code == code && it.aqi != null }
+                }
+                if (index?.aqi == null) {
+                    HourlyAqiValue(datetime = hour.forecastTime, value = null)
+                } else {
+                    val isChina = index.code?.startsWith("cn-") == true
+                    // 中国区只有 AQI + 首要污染物，没有分项浓度：
+                    // 用中国标准反推首要污染物浓度，再走 US EPA 公式得到美国 AQI。
+                    val convertedUs = if (isChina) {
+                        ChinaAqiConverter.toUsAqi(
+                            chinaAqi = index.aqi,
+                            primaryPollutantCode = index.primaryPollutant?.code,
+                            hourly = index.code == "cn-mee-1h"
+                        )
+                    } else null
+                    HourlyAqiValue(
+                        datetime = hour.forecastTime,
+                        value = when {
+                            isChina -> AirQualityIndex(
+                                chn = index.aqi,
+                                usa = convertedUs?.toDouble()
+                            )
+                            index.code?.startsWith("us-") == true ->
+                                AirQualityIndex(usa = index.aqi)
+                            else -> AirQualityIndex(chn = index.aqi)
+                        },
+                        // 换算成美国 AQI 后，等级文案交给 UI 的美标阈值；
+                        // 换算失败时保留官方中文等级。
+                        category = if (isChina && convertedUs != null) null else index.category
+                    )
+                }
+            }.takeIf { values -> values.any { it.value != null } }
         }
+
+        if (!hasPollutants && officialAqi == null) return null
 
         return HourlyAirQuality(
             pm25 = pm25,
@@ -354,7 +430,7 @@ object QWeatherMapper {
             so2 = so2,
             no2 = no2,
             co = co,
-            aqi = null,
+            aqi = officialAqi,
             pm25Unit = unitOf("pm2p5", "μg/m³"),
             pm10Unit = unitOf("pm10", "μg/m³"),
             o3Unit = unitOf("o3", "μg/m³"),

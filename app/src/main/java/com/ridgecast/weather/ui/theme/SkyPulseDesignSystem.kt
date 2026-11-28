@@ -6,7 +6,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ridgecast.weather.ui.components.ContinuousCornerShape
+import com.ridgecast.weather.ui.components.glass.ContinuousCornerShape
 
 /**
  * SkyPulse 设计系统规范 (基于 Material 3 Expressive 演进)

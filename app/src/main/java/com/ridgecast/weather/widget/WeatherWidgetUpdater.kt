@@ -10,10 +10,12 @@ import android.widget.RemoteViews
 import com.ridgecast.weather.MainActivity
 import com.ridgecast.weather.R
 import com.ridgecast.weather.model.WeatherResponse
-import com.ridgecast.weather.ui.components.WeatherSvgRenderer
+import com.ridgecast.weather.ui.components.icons.WeatherSvgRenderer
 import com.ridgecast.weather.util.FileLogger
 import androidx.compose.ui.graphics.toArgb
+import com.ridgecast.weather.util.WeatherFamily
 import com.ridgecast.weather.util.WeatherUtils
+import com.ridgecast.weather.util.classifyWeather
 import com.ridgecast.weather.util.resolvedAqi
 
 import java.text.SimpleDateFormat
@@ -345,9 +347,10 @@ object WeatherWidgetUpdater {
     }
 
     private fun isRainSkycon(skycon: String?): Boolean {
-        return skycon?.let {
-            it.contains("RAIN") || it.contains("STORM") || it == "THUNDER_SHOWER"
-        } == true
+        return when (classifyWeather(skycon)) {
+            WeatherFamily.Rain, WeatherFamily.Thunder, WeatherFamily.Hail, WeatherFamily.Sleet -> true
+            else -> false
+        }
     }
 
     private fun weatherWidgetGradient(skycon: String?, isDay: Boolean): IntArray {
@@ -469,9 +472,8 @@ object WeatherWidgetUpdater {
             val weatherDesc = weatherInfo.description
 
             // Get wind direction and level ("南风 2级" format)
-            val windSpeed = realtime?.wind?.speed
-            val windDirection = realtime?.wind?.direction
-            val windText = getWindDirectionText(windDirection, windSpeed)
+            val wind = realtime?.wind
+            val windText = getWindDirectionText(wind?.direction, wind?.speed, wind?.scale)
 
             // Get humidity
             val humidity = realtime?.humidity
@@ -592,36 +594,10 @@ object WeatherWidgetUpdater {
         }
     }
 
-    private fun getWindDirectionText(direction: Double?, speed: Double?): String {
-        val dir = when {
-            direction == null -> ""
-            direction < 22.5 || direction >= 337.5 -> "北风"
-            direction < 67.5 -> "东北风"
-            direction < 112.5 -> "东风"
-            direction < 157.5 -> "东南风"
-            direction < 202.5 -> "南风"
-            direction < 247.5 -> "西南风"
-            direction < 292.5 -> "西风"
-            else -> "西北风"
-        }
-        val level = if (speed != null) {
-            val l = when {
-                speed < 1 -> "0"
-                speed < 6 -> "1"
-                speed < 12 -> "2"
-                speed < 20 -> "3"
-                speed < 29 -> "4"
-                speed < 39 -> "5"
-                speed < 50 -> "6"
-                speed < 62 -> "7"
-                speed < 75 -> "8"
-                speed < 89 -> "9"
-                speed < 103 -> "10"
-                speed < 117 -> "11"
-                else -> "12"
-            }
-            " ${l}级"
-        } else ""
+    private fun getWindDirectionText(direction: Double?, speed: Double?, scale: Int? = null): String {
+        val dir = WeatherUtils.formatWindDirection(direction)
+        val levelLabel = WeatherUtils.windLevelLabel(scale, speed)
+        val level = if (levelLabel != "--") " ${levelLabel}级" else ""
         return "$dir$level"
     }
 

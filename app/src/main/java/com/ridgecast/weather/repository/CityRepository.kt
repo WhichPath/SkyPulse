@@ -1,12 +1,13 @@
 package com.ridgecast.weather.repository
 
-import android.content.Context
 import com.ridgecast.weather.data.local.database.CityDao
 import com.ridgecast.weather.data.local.database.CityEntity
 import com.ridgecast.weather.model.City
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.squareup.moshi.JsonReader
+import com.squareup.moshi.Moshi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import okio.Buffer
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -15,8 +16,8 @@ import javax.inject.Singleton
  */
 @Singleton
 class CityRepository @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val cityDao: CityDao
+    private val cityDao: CityDao,
+    private val moshi: Moshi
 ) {
 
     // ============ Read ============
@@ -32,7 +33,7 @@ class CityRepository @Inject constructor(
     }
 
     suspend fun getCurrentLocationCity(): City? {
-        return cityDao.getAll().firstOrNull { it.isCurrentLocation }?.toDomain()
+        return cityDao.getCurrentLocationCity()?.toDomain()
     }
 
     // ============ Write ============
@@ -52,8 +53,7 @@ class CityRepository @Inject constructor(
     }
 
     suspend fun updateCity(city: City) {
-        val current = cityDao.getAll()
-        val existing = current.find { it.id == city.id }
+        val existing = cityDao.getById(city.id)
         if (existing != null) {
             cityDao.upsert(city.toEntity(existing.sortOrder))
         }
@@ -93,10 +93,9 @@ class CityRepository @Inject constructor(
     )
 
     private fun parseCityJson(json: String): List<City> {
-        val adapter = com.squareup.moshi.Moshi.Builder().build()
-            .adapter(City::class.java)
+        val adapter = moshi.adapter(City::class.java)
         val cities = mutableListOf<City>()
-        val reader = com.squareup.moshi.JsonReader.of(okio.Buffer().writeUtf8(json))
+        val reader = JsonReader.of(Buffer().writeUtf8(json))
         reader.beginArray()
         while (reader.hasNext()) {
             adapter.fromJson(reader)?.let { cities.add(it) }

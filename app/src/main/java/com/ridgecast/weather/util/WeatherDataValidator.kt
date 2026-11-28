@@ -113,35 +113,55 @@ object WeatherDataValidator {
                     collector.need("hourly.wind[$i].direction", w.direction)
                     collector.need("hourly.wind[$i].scale", w.scale)
                 }
-                // 逐时空气质量：分项浓度是原始观测量，必须齐全；
-                // 逐时 AQI 由 App 自算，故不作为必填项校验
+                // 逐时空气质量有两种合法形态：
+                // 1. 全球多数地区：分项浓度齐全，逐时 AQI 由 App 自算；
+                // 2. 中国：官方明确「空气质量预报不支持污染物详细数据」，
+                //    只有 indexes（映射为 aqi），没有分项浓度。
+                // 两者至少要有一种，否则才算缺失。
                 hourly.air_quality?.let { air ->
-                    listOf(
-                        "hourly.air_quality.pm25" to air.pm25?.size,
-                        "hourly.air_quality.pm10" to air.pm10?.size,
-                        "hourly.air_quality.o3" to air.o3?.size,
-                        "hourly.air_quality.so2" to air.so2?.size,
-                        "hourly.air_quality.no2" to air.no2?.size,
-                        "hourly.air_quality.co" to air.co?.size
-                    ).forEach { (path, size) -> collector.needSize(path, size) }
-                    air.pm25?.forEachIndexed { i, v ->
-                        collector.need("hourly.air_quality.pm25[$i].value", v.value)
-                        collector.need("hourly.air_quality.pm25[$i].datetime", v.datetime)
-                    }
-                    air.pm10?.forEachIndexed { i, v ->
-                        collector.need("hourly.air_quality.pm10[$i].value", v.value)
-                    }
-                    air.o3?.forEachIndexed { i, v ->
-                        collector.need("hourly.air_quality.o3[$i].value", v.value)
-                    }
-                    air.so2?.forEachIndexed { i, v ->
-                        collector.need("hourly.air_quality.so2[$i].value", v.value)
-                    }
-                    air.no2?.forEachIndexed { i, v ->
-                        collector.need("hourly.air_quality.no2[$i].value", v.value)
-                    }
-                    air.co?.forEachIndexed { i, v ->
-                        collector.need("hourly.air_quality.co[$i].value", v.value)
+                    val hasPollutants = listOf(
+                        air.pm25, air.pm10, air.o3, air.so2, air.no2, air.co
+                    ).any { it != null }
+                    if (hasPollutants) {
+                        listOf(
+                            "hourly.air_quality.pm25" to air.pm25?.size,
+                            "hourly.air_quality.pm10" to air.pm10?.size,
+                            "hourly.air_quality.o3" to air.o3?.size,
+                            "hourly.air_quality.so2" to air.so2?.size,
+                            "hourly.air_quality.no2" to air.no2?.size,
+                            "hourly.air_quality.co" to air.co?.size
+                        ).forEach { (path, size) -> collector.needSize(path, size) }
+                        air.pm25?.forEachIndexed { i, v ->
+                            collector.need("hourly.air_quality.pm25[$i].value", v.value)
+                            collector.need("hourly.air_quality.pm25[$i].datetime", v.datetime)
+                        }
+                        air.pm10?.forEachIndexed { i, v ->
+                            collector.need("hourly.air_quality.pm10[$i].value", v.value)
+                        }
+                        air.o3?.forEachIndexed { i, v ->
+                            collector.need("hourly.air_quality.o3[$i].value", v.value)
+                        }
+                        air.so2?.forEachIndexed { i, v ->
+                            collector.need("hourly.air_quality.so2[$i].value", v.value)
+                        }
+                        air.no2?.forEachIndexed { i, v ->
+                            collector.need("hourly.air_quality.no2[$i].value", v.value)
+                        }
+                        air.co?.forEachIndexed { i, v ->
+                            collector.need("hourly.air_quality.co[$i].value", v.value)
+                        }
+                    } else {
+                        val aqi = air.aqi
+                        if (aqi.isNullOrEmpty()) {
+                            collector.missing("hourly.air_quality.pollutants/aqi")
+                        } else {
+                            aqi.forEachIndexed { i, v ->
+                                collector.need(
+                                    "hourly.air_quality.aqi[$i].value",
+                                    v.value?.usa ?: v.value?.chn
+                                )
+                            }
+                        }
                     }
                 }
                 hourly.life_index?.ultraviolet?.forEachIndexed { i, u ->

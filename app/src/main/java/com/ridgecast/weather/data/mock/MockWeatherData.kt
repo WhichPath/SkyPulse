@@ -65,9 +65,9 @@ import kotlin.math.sin
  *    AQI 由 [com.ridgecast.weather.util.AqiCalculator]、AQHI 由
  *    [com.ridgecast.weather.util.AqhiCalculator] 自算，
  *    与真实接口路径（`QWeatherMapper` 同样调 AqiCalculator）口径完全一致；
- * 2. **逐时/逐日不含空气质量**：和风虽有 /airquality/v1/hourly、/airquality/v1/daily
- *    端点，但本项目只接入实况 /airquality/v1/current，模型里没有逐时/逐日空气质量字段，
- *    示例数据不得凭空造数；
+ * 2. **逐时空气质量只给分项浓度**：与真实 /airquality/v1/hourly 同构，
+ *    示例数据给出六项原始浓度，逐时 AQI 由 App 自算；
+ *    **逐日不含空气质量**（/airquality/v1/daily 未接入），示例数据不得凭空造数；
  * 3. **分钟级降水必须有真实值**：下雨时给出 5 分钟累计降水，
  *    不下雨时全 0（对应和风的「未来两小时无降水」）；
  *    `forecast_keypoint` 取自分钟级 summary，**不再塞气候说明文案**

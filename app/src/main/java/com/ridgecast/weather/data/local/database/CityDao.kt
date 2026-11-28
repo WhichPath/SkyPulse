@@ -19,6 +19,9 @@ interface CityDao {
     @Query("SELECT * FROM cities WHERE id = :cityId")
     suspend fun getById(cityId: String): CityEntity?
 
+    @Query("SELECT * FROM cities WHERE isCurrentLocation = 1 LIMIT 1")
+    suspend fun getCurrentLocationCity(): CityEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(city: CityEntity)
 

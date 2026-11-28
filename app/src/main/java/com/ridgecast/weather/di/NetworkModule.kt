@@ -1,7 +1,7 @@
 package com.ridgecast.weather.di
 
 import com.ridgecast.weather.BuildConfig
-import com.ridgecast.weather.data.QWeatherCredentialStore
+import com.ridgecast.weather.data.local.prefs.QWeatherCredentialStore
 import com.ridgecast.weather.data.remote.WeatherApiService
 import com.ridgecast.weather.data.remote.qweather.QWeatherApiService
 import com.ridgecast.weather.data.remote.qweather.QWeatherAuthInterceptor

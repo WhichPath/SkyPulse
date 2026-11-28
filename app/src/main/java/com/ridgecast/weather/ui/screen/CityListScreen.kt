@@ -8,7 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import com.ridgecast.weather.ui.components.LucideIcon
+import com.ridgecast.weather.ui.components.icons.LucideIcon
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,9 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.defaultMinSize
 import com.ridgecast.weather.model.City
-import com.ridgecast.weather.ui.components.CitySearchResultRow
-import com.ridgecast.weather.ui.components.SwipeableCityListRow
-import com.ridgecast.weather.ui.components.secondaryGlassSurface
+import com.ridgecast.weather.ui.components.cards.CitySearchResultRow
+import com.ridgecast.weather.ui.components.cards.SwipeableCityListRow
+import com.ridgecast.weather.ui.components.glass.secondaryGlassSurface
 import com.ridgecast.weather.ui.theme.*
 import com.ridgecast.weather.viewmodel.CitySearchResult
 import com.ridgecast.weather.viewmodel.CityWeatherData

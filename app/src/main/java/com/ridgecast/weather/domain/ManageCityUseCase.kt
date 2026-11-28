@@ -1,8 +1,10 @@
 package com.ridgecast.weather.domain
 
-import com.ridgecast.weather.data.LocationManager
+import android.content.Context
+import com.ridgecast.weather.data.location.LocationManager
 import com.ridgecast.weather.model.City
 import com.ridgecast.weather.repository.CityRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -10,10 +12,11 @@ import javax.inject.Singleton
 /**
  * 城市管理的业务逻辑封装。
  *
- * 所有写操作从 Room 读取最新数据，避免用过时内存列表覆盖 GPS 已更新的名字。
+ * 所有写操作从 Room 读取最新数据，避免用过时内存列表覆盖已更新的定位城市名称。
  */
 @Singleton
 class ManageCityUseCase @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val cityRepository: CityRepository,
     private val locationManager: LocationManager
 ) {
@@ -42,12 +45,7 @@ class ManageCityUseCase @Inject constructor(
 
     suspend fun removeCity(cityId: String): List<City> {
         cityRepository.removeCity(cityId)
-        val updatedCities = cityRepository.getCities()
-        return updatedCities
-    }
-
-    suspend fun updateCity(city: City) {
-        cityRepository.updateCity(city)
+        return cityRepository.getCities()
     }
 
     /**
@@ -58,7 +56,6 @@ class ManageCityUseCase @Inject constructor(
         val currentCity = cities.find { it.isCurrentLocation }
         if (currentCity != null) return cities
 
-        // 只用本地缓存创建占位城市，不做阻塞式网络定位；占位坐标不可直接用于天气请求。
         val cachedLocation = locationManager.getCachedLocation()
 
         val currentLocationCity = City(
@@ -79,35 +76,14 @@ class ManageCityUseCase @Inject constructor(
         cityRepository.saveCities(cities)
     }
 
-    /**
-     * 更新定位城市名称。从 Room 读取最新列表，避免覆盖其他并发修改。
-     */
-    suspend fun updateCurrentLocationCityName(name: String): List<City> {
-        val cities = cityRepository.getCities()
-        val index = cities.indexOfFirst { it.isCurrentLocation }
-        if (index < 0) return cities
-        val updatedCities = cities.toMutableList().apply {
-            this[index] = this[index].copy(name = name)
-        }
-        cityRepository.saveCities(updatedCities)
-        return updatedCities
-    }
-
-    /**
-     * 更新定位城市坐标。从 Room 读取最新列表，避免覆盖其他并发修改。
-     */
-    suspend fun updateCurrentLocationCityCoords(lon: Double, lat: Double): List<City> {
-        val cities = cityRepository.getCities()
-        val index = cities.indexOfFirst { it.isCurrentLocation }
-        if (index < 0) return cities
-        val updatedCities = cities.toMutableList().apply {
-            this[index] = this[index].copy(longitude = lon, latitude = lat)
-        }
-        cityRepository.saveCities(updatedCities)
-        return updatedCities
-    }
-
-    suspend fun migrateFromSharedPreferences(json: String) {
-        cityRepository.migrateFromSharedPreferences(json)
+    suspend fun migrateLegacyCitiesIfNeeded() {
+        if (cityRepository.getCities().isNotEmpty()) return
+        try {
+            val prefs = appContext.getSharedPreferences("sky_pulse_cities", Context.MODE_PRIVATE)
+            val json = prefs.getString("cities_json", null)
+            if (!json.isNullOrEmpty()) {
+                cityRepository.migrateFromSharedPreferences(json)
+            }
+        } catch (_: Exception) {}
     }
 }
